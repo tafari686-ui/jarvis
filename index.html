@@ -2,16 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
 <meta name="theme-color" content="#02060c">
-<title>JARVIS</title>
+<title>Jarvis</title>
 <style>
-  :root { --c: #3fe0ff; --c2: #9ff3ff; --dim: rgba(63,224,255,.18); }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --c: #3fe0ff; --c2: #9ff3ff; --dim: rgba(63,224,255,.18); --warn: #ffb347; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; background: #02060c; color: var(--c2); overflow: hidden;
     font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; -webkit-user-select: none; user-select: none; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
     background: radial-gradient(ellipse at 50% 40%, #06263a 0%, #02060c 65%); }
   .grid { position: fixed; inset: 0; pointer-events: none; opacity: .25;
     background-image: linear-gradient(var(--dim) 1px, transparent 1px), linear-gradient(90deg, var(--dim) 1px, transparent 1px);
@@ -19,31 +23,52 @@
     -webkit-mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 70%); }
   .label { letter-spacing: .6em; font-size: 13px; color: var(--c); opacity: .85; margin-bottom: 26px; padding-left: .6em;
     text-shadow: 0 0 10px var(--c); }
-  .status { font-size: 10px; letter-spacing: .35em; opacity: .6; margin-top: 22px; padding-left: .35em; }
-  .reactor { position: relative; width: min(78vw, 340px); aspect-ratio: 1; }
-  .reactor svg, .reactor canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .status { font-size: 10px; letter-spacing: .35em; opacity: .7; margin-top: 18px; padding-left: .35em; text-align: center; }
+  .reactor { position: relative; width: min(78vw, 340px); aspect-ratio: 1; cursor: pointer; }
+  .reactor svg, .reactor canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .spin { animation: spin linear infinite; transform-origin: 50% 50%; }
   .r1 { animation-duration: 18s; } .r2 { animation-duration: 11s; animation-direction: reverse; }
   .r3 { animation-duration: 30s; } .r4 { animation-duration: 7s; animation-direction: reverse; }
+  .thinking .r1 { animation-duration: 2.5s; } .thinking .r2 { animation-duration: 1.6s; }
+  .thinking .r3 { animation-duration: 3.5s; } .thinking .r4 { animation-duration: 1.1s; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .core { position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; border-radius: 50%;
+  .core { position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; border-radius: 50%; pointer-events: none;
     transform: translate(-50%, -50%) scale(var(--s, 1));
     background: radial-gradient(circle, #ffffff 0%, var(--c2) 22%, var(--c) 48%, rgba(63,224,255,.0) 72%);
     box-shadow: 0 0 calc(30px + var(--g, 0) * 60px) var(--c), 0 0 calc(80px + var(--g, 0) * 120px) rgba(63,224,255,.45); }
-  .text { width: min(88vw, 520px); min-height: 7.5em; margin-top: 30px; text-align: center; font-size: 16px; line-height: 1.5;
-    color: #dffaff; text-shadow: 0 0 8px rgba(63,224,255,.6); font-family: -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .idle .core { animation: breathe 3.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: translate(-50%, -50%) scale(1.08); } }
+  .listening .core { --c: #7dffcf; }
+  .text { width: min(88vw, 520px); min-height: 7.5em; max-height: 30vh; overflow-y: auto; margin-top: 26px; text-align: center;
+    font-size: 16px; line-height: 1.5; color: #dffaff; text-shadow: 0 0 8px rgba(63,224,255,.6);
+    font-family: -apple-system, "Segoe UI", system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
+  .you { display: block; font-size: 13px; opacity: .55; margin-bottom: 8px; }
+  .err { color: var(--warn); text-shadow: none; }
   .caret { display: inline-block; width: .5em; height: 1.05em; vertical-align: -0.15em; background: var(--c); margin-left: 2px;
     animation: blink 1s steps(1) infinite; box-shadow: 0 0 6px var(--c); }
   @keyframes blink { 50% { opacity: 0; } }
-  .idle .core { animation: breathe 3.2s ease-in-out infinite; }
-  @keyframes breathe { 50% { transform: translate(-50%, -50%) scale(1.08); } }
+  .gear { position: fixed; top: calc(env(safe-area-inset-top) + 14px); right: 16px; background: none; border: 0; color: var(--c);
+    opacity: .5; font-size: 20px; padding: 6px; cursor: pointer; }
+  /* setup panel */
+  .setup { position: fixed; inset: 0; background: rgba(2,6,12,.94); display: none; flex-direction: column; align-items: center;
+    justify-content: center; padding: 28px; gap: 14px; z-index: 10; font-family: -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .setup.show { display: flex; }
+  .setup h2 { font-family: "SF Mono", ui-monospace, Menlo, monospace; letter-spacing: .4em; font-size: 14px; color: var(--c); font-weight: 400; }
+  .setup p { max-width: 360px; text-align: center; font-size: 14px; line-height: 1.5; color: #bfefff; }
+  .setup a { color: var(--c); }
+  .setup input { width: min(86vw, 360px); padding: 14px; border-radius: 10px; border: 1px solid rgba(63,224,255,.4);
+    background: #04121c; color: #e8fbff; font-size: 16px; font-family: inherit; -webkit-user-select: text; user-select: text; }
+  .setup button { width: min(86vw, 360px); padding: 14px; border-radius: 10px; border: 0; background: var(--c); color: #021018;
+    font-size: 16px; font-weight: 600; cursor: pointer; }
+  .setup .ghost { background: none; color: var(--c); border: 1px solid rgba(63,224,255,.4); font-weight: 400; }
 </style>
 </head>
 <body>
 <div class="grid"></div>
+<button class="gear" id="gear" aria-label="Settings">⚙</button>
 <div class="label">J.A.R.V.I.S.</div>
 
-<div class="reactor" id="reactor">
+<div class="reactor idle" id="reactor" role="button" aria-label="Tap to talk to Jarvis">
   <canvas id="wave"></canvas>
   <svg viewBox="0 0 200 200" fill="none" stroke="#3fe0ff">
     <g class="spin r1"><circle cx="100" cy="100" r="92" stroke-width="1.2" stroke-dasharray="40 8 4 8" opacity=".75"/></g>
@@ -58,78 +83,245 @@
 </div>
 
 <div class="text" id="text"></div>
-<div class="status" id="status">STANDBY</div>
+<div class="status" id="status">TAP THE CORE TO SPEAK</div>
+
+<div class="setup" id="setup">
+  <h2>SETUP</h2>
+  <p>Paste your free Groq API key. It is saved only on this phone.<br>
+     No key yet? Get one at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p>
+  <input id="keyInput" type="password" placeholder="gsk_..." autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="saveKey">Save</button>
+  <button id="closeSetup" class="ghost">Cancel</button>
+</div>
 
 <script>
-  // The answer arrives after "#" in the URL (never sent to any server), e.g. index.html#Hello%20sir
-  const raw = decodeURIComponent((location.hash || "").slice(1).replace(/\+/g, " ")).trim();
-  const answer = raw || "Good evening. All systems are online and ready when you are.";
-  const words = answer.split(/\s+/).length;
-  const speakMs = Math.max(1800, words / 2.6 * 1000);   // roughly matches iPhone Speak Text at normal speed
+/* ---------- settings ---------- */
+const STT_MODEL = "whisper-large-v3-turbo";
+const CHAT_MODELS = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"];
+const API = "https://api.groq.com/openai/v1";
+const SYSTEM = () => `You are JARVIS, a witty, loyal, highly capable AI assistant with a dry British sense of humour. ` +
+  `Address the user as "sir" now and then. Your replies are spoken aloud, so keep them short (1-3 sentences), ` +
+  `conversational, and never use markdown, lists, emojis or symbols. ` +
+  `Current date and time: ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}.`;
 
-  const reactor = document.getElementById("reactor");
-  const core = document.getElementById("core");
-  const textEl = document.getElementById("text");
-  const statusEl = document.getElementById("status");
-  const canvas = document.getElementById("wave");
-  const ctx = canvas.getContext("2d");
+/* ---------- elements ---------- */
+const $ = id => document.getElementById(id);
+const reactor = $("reactor"), core = $("core"), textEl = $("text"), statusEl = $("status");
+const setup = $("setup"), keyInput = $("keyInput");
+const canvas = $("wave"), ctx = canvas.getContext("2d");
 
-  function fit() {
-    const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
-    canvas.width = r.width * d; canvas.height = r.height * d;
+let key = localStorage.getItem("groqKey") || "";
+let history = [];
+let state = "idle";            // idle | listening | thinking | speaking
+let micLevel = 0, speakEnergy = 0, speakUntil = 0;
+
+/* ---------- setup panel ---------- */
+function openSetup() { keyInput.value = key; setup.classList.add("show"); }
+$("gear").onclick = openSetup;
+$("closeSetup").onclick = () => setup.classList.remove("show");
+$("saveKey").onclick = () => {
+  key = keyInput.value.trim();
+  localStorage.setItem("groqKey", key);
+  setup.classList.remove("show");
+  show("Key saved. Tap the core and talk to me, sir.");
+};
+
+/* ---------- UI helpers ---------- */
+function setState(s, label) {
+  state = s;
+  reactor.className = "reactor " + s;
+  statusEl.textContent = label;
+}
+function esc(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function show(answer, you, isErr) {
+  textEl.innerHTML = (you ? `<span class="you">“${esc(you)}”</span>` : "") +
+    `<span id="t" class="${isErr ? "err" : ""}"></span><span class="caret"></span>`;
+  typeOut(answer);
+}
+let typeTimer;
+function typeOut(answer) {
+  clearInterval(typeTimer);
+  const t = $("t"); let i = 0;
+  const per = Math.max(18, Math.min(60, (answer.split(/\s+/).length / 2.6 * 1000) / answer.length));
+  typeTimer = setInterval(() => { t.textContent = answer.slice(0, ++i); if (i >= answer.length) clearInterval(typeTimer); }, per);
+}
+
+/* ---------- speech out ---------- */
+let voice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  const prefs = ["Daniel", "Arthur", "Oliver", "Google UK English Male", "Microsoft Ryan", "Microsoft George"];
+  voice = prefs.map(n => vs.find(v => v.name.includes(n))).find(Boolean)
+       || vs.find(v => v.lang === "en-GB") || vs.find(v => v.lang.startsWith("en")) || null;
+}
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+function unlockSpeech() {           // iOS only allows speech after a tap; call this inside the tap
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u);
+}
+function speak(text) {
+  return new Promise(resolve => {
+    const words = text.split(/\s+/).length;
+    speakUntil = performance.now() + Math.max(1500, words / 2.6 * 1000);
+    if (!("speechSynthesis" in window)) { setTimeout(resolve, speakUntil - performance.now()); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) u.voice = voice;
+    u.lang = voice ? voice.lang : "en-GB"; u.rate = 1.02; u.pitch = 0.95;
+    u.onboundary = () => { speakEnergy = 1; };
+    u.onend = u.onerror = () => { speakUntil = 0; resolve(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+/* ---------- mic in ---------- */
+let stream, recorder, chunks, audioCtx, analyser, stopTimer;
+async function startListening() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+  const src = audioCtx.createMediaStreamSource(stream);
+  analyser = audioCtx.createAnalyser(); analyser.fftSize = 1024; src.connect(analyser);
+
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  chunks = [];
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  const done = new Promise(r => recorder.onstop = r);
+  recorder.start(250);
+  setState("listening", "LISTENING · TAP TO SEND");
+
+  // auto-stop after you go quiet
+  const buf = new Uint8Array(analyser.fftSize);
+  let heard = false, quietSince = performance.now(); const t0 = performance.now();
+  stopTimer = setInterval(() => {
+    analyser.getByteTimeDomainData(buf);
+    let sum = 0; for (const v of buf) { const d = (v - 128) / 128; sum += d * d; }
+    const rms = Math.sqrt(sum / buf.length);
+    micLevel = Math.min(1, rms * 9);
+    const now = performance.now();
+    if (rms > 0.035) { heard = true; quietSince = now; }
+    if ((heard && now - quietSince > 1400) || now - t0 > 25000 || (!heard && now - t0 > 7000)) stopListening();
+  }, 60);
+
+  await done;
+  const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+  return { blob, heard };
+}
+function stopListening() {
+  clearInterval(stopTimer); micLevel = 0;
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+}
+
+/* ---------- Groq calls ---------- */
+async function transcribe(blob) {
+  const ext = blob.type.includes("mp4") || blob.type.includes("aac") ? "m4a" : "webm";
+  const fd = new FormData();
+  fd.append("file", blob, "speech." + ext);
+  fd.append("model", STT_MODEL);
+  fd.append("language", "en");
+  const r = await fetch(API + "/audio/transcriptions", { method: "POST", headers: { Authorization: "Bearer " + key }, body: fd });
+  if (!r.ok) throw new Error(await errText(r));
+  return (await r.json()).text.trim();
+}
+async function think(question) {
+  history.push({ role: "user", content: question });
+  history = history.slice(-12);
+  let lastErr;
+  for (const model of CHAT_MODELS) {
+    const r = await fetch(API + "/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ model, temperature: 0.7, max_tokens: 300,
+        messages: [{ role: "system", content: SYSTEM() }, ...history] })
+    });
+    if (r.ok) {
+      const answer = (await r.json()).choices[0].message.content.replace(/[*#_`]/g, "").trim();
+      history.push({ role: "assistant", content: answer });
+      return answer;
+    }
+    lastErr = await errText(r);
+    if (r.status === 401 || r.status === 429) break;   // bad key or rate limit: trying another model won't help
   }
-  fit(); addEventListener("resize", fit);
+  history.pop();
+  throw new Error(lastErr);
+}
+async function errText(r) {
+  if (r.status === 401) return "Groq rejected the key. Tap ⚙ and paste it again.";
+  if (r.status === 429) return "Free limit reached for now. Try again in a minute.";
+  try { const j = await r.json(); return j.error?.message || ("Error " + r.status); } catch { return "Error " + r.status; }
+}
 
-  const start = performance.now();
-  const BARS = 72;
-  const levels = new Array(BARS).fill(0);
-  let speaking = true;
+/* ---------- main tap ---------- */
+reactor.addEventListener("click", async () => {
+  if (state === "listening") { stopListening(); return; }
+  if (state === "speaking") { speechSynthesis.cancel(); return; }
+  if (state === "thinking") return;
+  if (!key) { openSetup(); return; }
+  unlockSpeech();
+  try {
+    textEl.innerHTML = "";
+    const { blob, heard } = await startListening();
+    if (!heard || blob.size < 2000) { setState("idle", "TAP THE CORE TO SPEAK"); show("I didn't catch anything, sir. Tap and try again."); return; }
+    setState("thinking", "PROCESSING");
+    const question = await transcribe(blob);
+    if (!question) { setState("idle", "TAP THE CORE TO SPEAK"); show("I didn't catch that, sir."); return; }
+    textEl.innerHTML = `<span class="you">“${esc(question)}”</span>`;
+    const answer = await think(question);
+    setState("speaking", "SPEAKING · TAP TO STOP");
+    show(answer, question);
+    await speak(answer);
+    setState("idle", "TAP THE CORE TO SPEAK");
+  } catch (e) {
+    stopListening();
+    setState("idle", "TAP THE CORE TO SPEAK");
+    const msg = e.name === "NotAllowedError" ? "I need microphone access, sir. Allow it in Safari settings and try again." : e.message;
+    show(msg, null, true);
+  }
+});
 
-  // Type the words out in step with the speech
-  const msPerChar = speakMs / answer.length;
-  textEl.innerHTML = '<span id="t"></span><span class="caret"></span>';
-  const t = document.getElementById("t");
+/* ---------- animation ---------- */
+function fit() { const r = canvas.getBoundingClientRect(), d = devicePixelRatio || 1; canvas.width = r.width * d; canvas.height = r.height * d; }
+fit(); addEventListener("resize", fit);
+const BARS = 72, levels = new Array(BARS).fill(0);
+function frame(now) {
+  let energy = 0;
+  if (state === "listening") energy = micLevel;
+  else if (state === "speaking" || now < speakUntil) {
+    speakEnergy *= 0.9;
+    energy = Math.max(0, 0.45 + 0.35 * Math.sin(now / 90) * Math.sin(now / 233) + 0.25 * (Math.random() - 0.3)) * (0.7 + 0.3 * speakEnergy);
+  } else if (state === "thinking") energy = 0.18 + 0.08 * Math.sin(now / 120);
+  if (state === "idle") { core.style.removeProperty("--s"); }
+  else core.style.setProperty("--s", (1 + energy * 0.35).toFixed(3));
+  core.style.setProperty("--g", energy.toFixed(3));
 
-  function frame(now) {
-    const el = now - start;
-    speaking = el < speakMs;
-    const chars = Math.min(answer.length, Math.floor(el / msPerChar));
-    if (t.textContent.length !== chars) t.textContent = answer.slice(0, chars);
-
-    // Fake "voice" energy: layered sines + noise, like syllables
-    const energy = speaking
-      ? Math.max(0, 0.45 + 0.35 * Math.sin(el / 90) * Math.sin(el / 233) + 0.25 * (Math.random() - 0.3))
-      : 0;
-    core.style.setProperty("--s", (1 + energy * 0.35).toFixed(3));
-    core.style.setProperty("--g", energy.toFixed(3));
-
-    const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
-    const inner = w * 0.2, maxLen = w * 0.11;
-    ctx.clearRect(0, 0, w, h);
-    ctx.lineCap = "round";
-    ctx.lineWidth = Math.max(2, w / 160);
-    for (let i = 0; i < BARS; i++) {
-      const a = (i / BARS) * Math.PI * 2 - Math.PI / 2;
-      const target = speaking ? energy * (0.35 + 0.65 * Math.abs(Math.sin(i * 0.7 + el / 160))) * (0.6 + Math.random() * 0.4) : 0.04;
-      levels[i] += (target - levels[i]) * 0.35;
-      const len = 3 + levels[i] * maxLen;
-      ctx.strokeStyle = `rgba(110,235,255,${0.35 + levels[i] * 0.65})`;
-      ctx.shadowColor = "#3fe0ff"; ctx.shadowBlur = 10 * levels[i] + 2;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-      ctx.lineTo(cx + Math.cos(a) * (inner + len), cy + Math.sin(a) * (inner + len));
-      ctx.stroke();
-    }
-
-    if (speaking) { statusEl.textContent = "SPEAKING"; }
-    else if (!reactor.classList.contains("idle")) {
-      reactor.classList.add("idle"); core.style.removeProperty("--s"); core.style.setProperty("--g", "0");
-      t.textContent = answer; statusEl.textContent = "STANDBY  ·  SWIPE DOWN TO CLOSE";
-    }
-    requestAnimationFrame(frame);
+  const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2, inner = w * 0.2, maxLen = w * 0.11;
+  ctx.clearRect(0, 0, w, h); ctx.lineCap = "round"; ctx.lineWidth = Math.max(2, w / 160);
+  const rgb = state === "listening" ? "125,255,207" : "110,235,255";
+  for (let i = 0; i < BARS; i++) {
+    const a = (i / BARS) * Math.PI * 2 - Math.PI / 2;
+    const target = energy > 0.02 ? energy * (0.35 + 0.65 * Math.abs(Math.sin(i * 0.7 + now / 160))) * (0.6 + Math.random() * 0.4) : 0.04;
+    levels[i] += (target - levels[i]) * 0.35;
+    const len = 3 + levels[i] * maxLen;
+    ctx.strokeStyle = `rgba(${rgb},${0.35 + levels[i] * 0.65})`;
+    ctx.shadowColor = `rgb(${rgb})`; ctx.shadowBlur = 10 * levels[i] + 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * (inner + len), cy + Math.sin(a) * (inner + len));
+    ctx.stroke();
   }
   requestAnimationFrame(frame);
-  addEventListener("hashchange", () => location.reload());
+}
+requestAnimationFrame(frame);
+
+/* ---------- start ---------- */
+const fromHash = decodeURIComponent((location.hash || "").slice(1).replace(/\+/g, " ")).trim();
+if (fromHash) { setState("speaking", "SPEAKING"); show(fromHash); speakUntil = performance.now() + Math.max(1500, fromHash.split(/\s+/).length / 2.6 * 1000);
+  setTimeout(() => setState("idle", "TAP THE CORE TO SPEAK"), speakUntil - performance.now()); }
+else if (!key) { show("Good evening, sir. Tap the core to set me up."); }
+else { show("Good evening, sir. All systems online. Tap the core to speak."); }
 </script>
 </body>
 </html>
