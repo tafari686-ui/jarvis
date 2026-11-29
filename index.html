@@ -61,6 +61,20 @@
   .setup button { width: min(86vw, 360px); padding: 14px; border-radius: 10px; border: 0; background: var(--c); color: #021018;
     font-size: 16px; font-weight: 600; cursor: pointer; }
   .setup .ghost { background: none; color: var(--c); border: 1px solid rgba(63,224,255,.4); font-weight: 400; }
+  /* offline mode */
+  .offline-mode .reactor { width: min(60vw, 280px); }
+  .offline-mode .text { min-height: 4.5em; margin-top: 16px; }
+  .offline-mode .label { color: var(--warn); text-shadow: 0 0 10px var(--warn); }
+  .off { display: none; flex-direction: column; align-items: center; gap: 10px; margin-top: 14px; width: min(88vw, 420px);
+    font-family: -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .offline-mode .off { display: flex; }
+  .off form { display: flex; gap: 8px; width: 100%; }
+  .off input { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,179,71,.5); background: #0b0d10;
+    color: #fff; font-size: 16px; -webkit-user-select: text; user-select: text; }
+  .off button { padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(63,224,255,.45); background: rgba(63,224,255,.08);
+    color: #bff4ff; font-size: 14px; cursor: pointer; }
+  .off .quick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .off small { font-size: 12px; opacity: .6; text-align: center; }
 </style>
 </head>
 <body>
@@ -84,6 +98,20 @@
 
 <div class="text" id="text"></div>
 <div class="status" id="status">TAP THE CORE TO SPEAK</div>
+
+<div class="off" id="off">
+  <form id="offForm">
+    <input id="offInput" placeholder="Type or tap 🎤 on keyboard" autocomplete="off" enterkeyhint="go">
+    <button type="submit">Go</button>
+  </form>
+  <div class="quick">
+    <button data-cmd="flashlight">🔦 Torch</button>
+    <button data-cmd="timer 5 minutes">⏱ 5 min</button>
+    <button data-cmd="timer 10 minutes">⏱ 10 min</button>
+    <button data-cmd="play music">⏯ Music</button>
+  </div>
+  <small>Offline: phone commands only. Chat comes back when you're online.</small>
+</div>
 
 <div class="setup" id="setup">
   <h2>SETUP</h2>
@@ -297,30 +325,121 @@ function doAction(a) {
   else if (type === "music") runShortcut(SHORTCUTS.music, "");
 }
 
+/* ---------- offline mode ---------- */
+let offline = !navigator.onLine;
+const idleLabel = () => offline ? "OFFLINE · TAP CORE FOR COMMANDS" : "TAP THE CORE TO SPEAK";
+function idle() { setState("idle", idleLabel()); }
+function setOffline(v) {
+  offline = v;
+  document.body.classList.toggle("offline-mode", v);
+  if (state === "idle") idle();
+}
+addEventListener("online", () => setOffline(false));
+addEventListener("offline", () => setOffline(true));
+
+const NUMS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, ninety: 90 };
+const num = s => /^\d+(\.\d+)?$/.test(s) ? parseFloat(s) : (NUMS[s] ?? null);
+
+// Understands simple commands without the AI
+function parseCommand(raw) {
+  const tc = " " + raw.replace(/[,!?]/g, " ").replace(/\.(?!\d)/g, " ").replace(/\s+/g, " ").trim() + " ";  // keeps capitals
+  const t = tc.toLowerCase();
+  let m;
+  if (/ (torch|flashlight|flash light|light) /.test(t)) return { say: "Flashlight, sir.", action: { type: "torch" } };
+  if (/ (timer|countdown) /.test(t)) {
+    let minutes = null;
+    if (/half an hour|half hour/.test(t)) minutes = 30;
+    else if ((m = t.match(/ ([a-z]+|\d+(?:\.\d+)?) (second|sec|minute|min|hour|hr)s? /))) {
+      const n = num(m[1]);
+      if (n != null) minutes = m[2].startsWith("s") ? n / 60 : m[2].startsWith("h") ? n * 60 : n;
+    } else if ((m = t.match(/ (\d+) /))) minutes = +m[1];
+    if (minutes) return { say: `Timer for ${minutes >= 1 ? +minutes.toFixed(1) + " minute" + (minutes === 1 ? "" : "s") : Math.round(minutes * 60) + " seconds"}, sir.`,
+      action: { type: "timer", minutes: +minutes.toFixed(2) } };
+  }
+  if (/ (alarm|wake me) /.test(t) && (m = t.match(/ (\d{1,2})(?:[:. ](\d{2}))? ?(a ?m|p ?m)? /))) {
+    let h = +m[1]; const min = m[2] || "00"; const ap = (m[3] || "").replace(" ", "");
+    if (ap === "pm" && h < 12) h += 12; if (ap === "am" && h === 12) h = 0;
+    const time = String(h).padStart(2, "0") + ":" + min;
+    return { say: `Alarm set for ${time}, sir.`, action: { type: "alarm", time } };
+  }
+  if ((m = tc.match(/ remind me (?:to )?(.+) /i))) return { say: "Reminder added, sir.", action: { type: "reminder", text: m[1].trim() } };
+  if ((m = tc.match(/ (?:text|message) (?:to )?(\S+) (?:saying |that |to say )?(.+) /i)))
+    return { say: `Texting ${m[1]}, sir.`, action: { type: "message", to: m[1], text: m[2].trim() } };
+  if ((m = tc.match(/ (?:call|ring|phone) (.+) /i))) return { say: `Calling ${m[1].trim()}, sir.`, action: { type: "call", to: m[1].trim() } };
+  if ((m = t.match(/ (?:open|launch|start) (?:the )?(.+?)(?: app)? /)) && APPS[m[1].trim()])
+    return { say: `Opening ${m[1].trim()}, sir.`, action: { type: "open_app", app: m[1].trim() } };
+  if (/ (music|song|pause|resume) /.test(t) || /^ (play|stop) $/.test(t)) return { say: "Music, sir.", action: { type: "music" } };
+  return null;
+}
+
+// Phone's own speech recognition (works offline on newer iPhones). Resolves null if unavailable.
+function recognizeOffline() {
+  return new Promise(resolve => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return resolve(null);
+    let done = false; const finish = v => { if (!done) { done = true; clearTimeout(to); try { rec.stop(); } catch {} resolve(v); } };
+    const rec = new SR(); rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = e => finish(e.results[0][0].transcript);
+    rec.onerror = () => finish(null);
+    rec.onend = () => finish(null);
+    const to = setTimeout(() => finish(null), 9000);
+    try { rec.start(); } catch { finish(null); }
+  });
+}
+async function handleOffline(text) {
+  const cmd = parseCommand(text);
+  const say = cmd ? cmd.say : "I'm offline, sir, so I can only do phone commands like timers, the flashlight, calls or opening apps.";
+  setState("speaking", "SPEAKING");
+  show(say, text, !cmd);
+  await speak(say);
+  idle();
+  if (cmd) doAction(cmd.action);
+}
+async function offlineTap() {
+  setState("listening", "OFFLINE · LISTENING");
+  const heard = await recognizeOffline();
+  idle();
+  if (heard) handleOffline(heard);
+  else { show("Couldn't hear you offline, sir. Type a command below or tap the 🎤 on your keyboard."); $("offInput").focus(); }
+}
+$("offForm").onsubmit = e => {
+  e.preventDefault(); unlockSpeech();
+  const v = $("offInput").value.trim(); $("offInput").value = ""; $("offInput").blur();
+  if (v) handleOffline(v);
+};
+document.querySelectorAll("[data-cmd]").forEach(b => b.onclick = () => { unlockSpeech(); handleOffline(b.dataset.cmd); });
+
 /* ---------- main tap ---------- */
 reactor.addEventListener("click", async () => {
   if (state === "listening") { stopListening(); return; }
   if (state === "speaking") { speechSynthesis.cancel(); return; }
   if (state === "thinking") return;
-  if (!key) { openSetup(); return; }
   unlockSpeech();
+  if (offline) { offlineTap(); return; }
+  if (!key) { openSetup(); return; }
   try {
     textEl.innerHTML = "";
     const { blob, heard } = await startListening();
-    if (!heard || blob.size < 2000) { setState("idle", "TAP THE CORE TO SPEAK"); show("I didn't catch anything, sir. Tap and try again."); return; }
+    if (!heard || blob.size < 2000) { idle(); show("I didn't catch anything, sir. Tap and try again."); return; }
     setState("thinking", "PROCESSING");
     const question = await transcribe(blob);
-    if (!question) { setState("idle", "TAP THE CORE TO SPEAK"); show("I didn't catch that, sir."); return; }
+    if (!question) { idle(); show("I didn't catch that, sir."); return; }
     textEl.innerHTML = `<span class="you">“${esc(question)}”</span>`;
     const { say, action } = await think(question);
     setState("speaking", "SPEAKING · TAP TO STOP");
     show(say, question);
     await speak(say);
-    setState("idle", "TAP THE CORE TO SPEAK");
+    idle();
     if (action) doAction(action);
   } catch (e) {
     stopListening();
-    setState("idle", "TAP THE CORE TO SPEAK");
+    if (e instanceof TypeError) {           // network failure: switch to offline mode
+      setOffline(true); idle();
+      show("I've lost the connection, sir. Offline mode: phone commands only.", null, true);
+      return;
+    }
+    idle();
     const msg = e.name === "NotAllowedError" ? "I need microphone access, sir. Allow it in Safari settings and try again." : e.message;
     show(msg, null, true);
   }
@@ -363,9 +482,11 @@ requestAnimationFrame(frame);
 /* ---------- start ---------- */
 const fromHash = decodeURIComponent((location.hash || "").slice(1).replace(/\+/g, " ")).trim();
 if (fromHash) { setState("speaking", "SPEAKING"); show(fromHash); speakUntil = performance.now() + Math.max(1500, fromHash.split(/\s+/).length / 2.6 * 1000);
-  setTimeout(() => setState("idle", "TAP THE CORE TO SPEAK"), speakUntil - performance.now()); }
+  setTimeout(idle, speakUntil - performance.now()); }
+else if (offline) { setOffline(true); show("Offline mode, sir. Commands only until we're back online."); }
 else if (!key) { show("Good evening, sir. Tap the core to set me up."); }
 else { show("Good evening, sir. All systems online. Tap the core to speak."); }
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
 </html>
