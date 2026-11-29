@@ -102,7 +102,15 @@ const API = "https://api.groq.com/openai/v1";
 const SYSTEM = () => `You are JARVIS, a witty, loyal, highly capable AI assistant with a dry British sense of humour. ` +
   `Address the user as "sir" now and then. Your replies are spoken aloud, so keep them short (1-3 sentences), ` +
   `conversational, and never use markdown, lists, emojis or symbols. ` +
-  `Current date and time: ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}.`;
+  `Current date and time: ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}. ` +
+  `You can control the user's iPhone. Always reply with JSON only, in this exact shape: ` +
+  `{"say": "what you say out loud", "action": null} ` +
+  `When the user clearly asks you to do something on the phone, set "action" to one of these: ` +
+  `{"type":"timer","minutes":10} | {"type":"alarm","time":"07:30"} (24-hour) | {"type":"reminder","text":"buy milk"} | ` +
+  `{"type":"message","to":"Mum","text":"I'm running late"} | {"type":"call","to":"Dad"} | {"type":"torch"} (toggle flashlight) | ` +
+  `{"type":"music"} (play or pause) | {"type":"open_app","app":"spotify"} | {"type":"spotify","query":"song or artist"}. ` +
+  `For a message, write the text exactly as the user wants it sent. If something needed is missing (who to text, what time), ` +
+  `ask for it in "say" and keep "action" null. In "say", briefly confirm what you are doing.`;
 
 /* ---------- elements ---------- */
 const $ = id => document.getElementById(id);
@@ -234,13 +242,16 @@ async function think(question) {
     const r = await fetch(API + "/chat/completions", {
       method: "POST",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, temperature: 0.7, max_tokens: 300,
+      body: JSON.stringify({ model, temperature: 0.6, max_tokens: 400, response_format: { type: "json_object" },
         messages: [{ role: "system", content: SYSTEM() }, ...history] })
     });
     if (r.ok) {
-      const answer = (await r.json()).choices[0].message.content.replace(/[*#_`]/g, "").trim();
-      history.push({ role: "assistant", content: answer });
-      return answer;
+      const content = (await r.json()).choices[0].message.content;
+      let say = content, action = null;
+      try { const j = JSON.parse(content); say = String(j.say || ""); action = j.action || null; } catch {}
+      say = say.replace(/[*#_`]/g, "").trim() || "Done, sir.";
+      history.push({ role: "assistant", content: JSON.stringify({ say, action }) });
+      return { say, action };
     }
     lastErr = await errText(r);
     if (r.status === 401 || r.status === 429) break;   // bad key or rate limit: trying another model won't help
@@ -252,6 +263,38 @@ async function errText(r) {
   if (r.status === 401) return "Groq rejected the key. Tap ⚙ and paste it again.";
   if (r.status === 429) return "Free limit reached for now. Try again in a minute.";
   try { const j = await r.json(); return j.error?.message || ("Error " + r.status); } catch { return "Error " + r.status; }
+}
+
+/* ---------- phone control ---------- */
+// Apps Jarvis can open directly (no Shortcut needed)
+const APPS = { spotify: "spotify://", youtube: "youtube://", instagram: "instagram://", whatsapp: "whatsapp://",
+  tiktok: "snssdk1233://", snapchat: "snapchat://", maps: "maps://", "apple maps": "maps://", "google maps": "comgooglemaps://",
+  music: "music://", "apple music": "music://", mail: "message://", email: "message://", calendar: "calshow://",
+  notes: "mobilenotes://", photos: "photos-redirect://", facetime: "facetime://", discord: "discord://", netflix: "nflx://",
+  messages: "sms://", phone: "tel://", twitter: "twitter://", x: "twitter://", reddit: "reddit://", gmail: "googlegmail://",
+  chrome: "googlechrome://", telegram: "tg://", "app store": "itms-apps://", clock: "clock-alarm://", shortcuts: "shortcuts://" };
+// Everything else goes through a small iPhone Shortcut with this name
+const SHORTCUTS = { timer: "Jarvis Timer", alarm: "Jarvis Alarm", reminder: "Jarvis Reminder", message: "Jarvis Message",
+  call: "Jarvis Call", torch: "Jarvis Torch", music: "Jarvis Music" };
+
+function runShortcut(name, input) {
+  location.href = "shortcuts://run-shortcut?name=" + encodeURIComponent(name) +
+    "&input=text&text=" + encodeURIComponent(input == null ? "" : String(input));
+}
+function doAction(a) {
+  const type = String(a.type || "").toLowerCase();
+  if (type === "open_app") {
+    const url = APPS[String(a.app || "").toLowerCase().trim()];
+    if (url) location.href = url; else show(`I can't open ${a.app} yet, sir.`, null, true);
+  } else if (type === "spotify") {
+    location.href = "spotify:search:" + encodeURIComponent(a.query || "");
+  } else if (type === "timer") runShortcut(SHORTCUTS.timer, a.minutes);
+  else if (type === "alarm") runShortcut(SHORTCUTS.alarm, a.time);
+  else if (type === "reminder") runShortcut(SHORTCUTS.reminder, a.text);
+  else if (type === "message") runShortcut(SHORTCUTS.message, JSON.stringify({ to: a.to || "", text: a.text || "" }));
+  else if (type === "call") runShortcut(SHORTCUTS.call, a.to);
+  else if (type === "torch") runShortcut(SHORTCUTS.torch, "");
+  else if (type === "music") runShortcut(SHORTCUTS.music, "");
 }
 
 /* ---------- main tap ---------- */
@@ -269,11 +312,12 @@ reactor.addEventListener("click", async () => {
     const question = await transcribe(blob);
     if (!question) { setState("idle", "TAP THE CORE TO SPEAK"); show("I didn't catch that, sir."); return; }
     textEl.innerHTML = `<span class="you">“${esc(question)}”</span>`;
-    const answer = await think(question);
+    const { say, action } = await think(question);
     setState("speaking", "SPEAKING · TAP TO STOP");
-    show(answer, question);
-    await speak(answer);
+    show(say, question);
+    await speak(say);
     setState("idle", "TAP THE CORE TO SPEAK");
+    if (action) doAction(action);
   } catch (e) {
     stopListening();
     setState("idle", "TAP THE CORE TO SPEAK");
